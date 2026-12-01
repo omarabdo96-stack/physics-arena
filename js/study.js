@@ -55,9 +55,10 @@ export function createViewer({ id, name, tracker }) {
   $('#vClose').addEventListener('click', closeViewer, sig);
 
   function buildVideo(it) {
-    vBody.innerHTML = `<div class="vid" id="vid">
+    vBody.innerHTML = `<div class="vid paused" id="vid">
       <div class="vid-stage">
         <div id="ytHost"></div>
+        <div class="vid-thumb" id="vidThumb"><img id="vidThumbImg" alt="" draggable="false"><span class="vid-thumb-play"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span></div>
         <div class="vid-click" id="vidClick"></div>
         <div class="vid-mark"></div>
         <div class="vid-end" id="vidEnd"><button type="button" id="vidReplay">Play again</button></div>
@@ -73,6 +74,13 @@ export function createViewer({ id, name, tracker }) {
         <button type="button" id="cFull" aria-label="Fullscreen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       </div></div>`;
     const vid = $('#vid'), rates = [1, 1.25, 1.5, 1.75, 2, 0.75]; let ri = 0, dragging = false, qApplied = false, wanted = 'hd720';
+    /* poster: YouTube's own thumbnail covers the picture whenever the video is paused or the student leaves the tab */
+    (() => {
+      const img = $('#vidThumbImg'), base = `https://i.ytimg.com/vi/${encodeURIComponent(it.ref)}/`;
+      img.onerror = () => { img.onerror = null; img.src = base + 'mqdefault.jpg'; };
+      img.onload = () => { if (img.naturalWidth && img.naturalWidth <= 120) { img.onload = null; img.src = base + 'mqdefault.jpg'; } };   // maxres missing -> YouTube sends a tiny grey image
+      img.src = base + 'maxresdefault.jpg';
+    })();
     loadYT().then(() => {
       if (viewer.hidden || !$('#ytHost')) return;
       player = new YT.Player('ytHost', {
@@ -147,8 +155,14 @@ export function createViewer({ id, name, tracker }) {
 
   /* ---------- protection (deterrents, not a vault) ---------- */
   const shield = $('#vShield');
-  const hideContent = () => { if (viewer.hidden || !shieldOn) return; shield.classList.add('on'); try { player && player.pauseVideo && player.pauseVideo(); } catch { /* ignore */ } };
-  const showContent = () => shield.classList.remove('on');
+  const hideContent = () => {
+    if (viewer.hidden || !shieldOn) return;
+    try { player && player.pauseVideo && player.pauseVideo(); } catch { /* ignore */ }
+    const v = $('#vid');
+    if (v) v.classList.add('away');            // video: thumbnail appears at once (no dark shield)
+    else shield.classList.add('on');           // files / other content: dark shield as before
+  };
+  const showContent = () => { shield.classList.remove('on'); const v = $('#vid'); v && v.classList.remove('away'); };
   document.addEventListener('visibilitychange', () => (document.hidden ? hideContent() : showContent()), sig);
   addEventListener('blur', hideContent, sig);
   addEventListener('focus', showContent, sig);
