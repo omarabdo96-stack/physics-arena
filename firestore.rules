@@ -121,6 +121,17 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['unlocked', 'updatedAtMs']);
     }
 
+    // the hero a student picked in the My Hero tab: he creates it once and cannot change it. Only the teacher can change or delete it.
+    match /hero/{id} {
+      allow read: if isTeacher() || (isActiveStudent() && myId() == id);
+      allow create: if isTeacher() || (
+        isActiveStudent() && myId() == id
+        && request.resource.data.keys().hasOnly(['hero', 'atMs'])
+        && request.resource.data.hero in ['captain-america', 'doctor-strange', 'hulk', 'iron-man', 'spider-man', 'thor']
+      );
+      allow update, delete: if isTeacher();
+    }
+
     // everything else is closed until we open it for a feature
     match /{document=**} {
       allow read, write: if false;

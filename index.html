@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="css/marks.css">
 <link rel="stylesheet" href="css/trophies.css">
 <link rel="stylesheet" href="css/schedule.css">
+<link rel="stylesheet" href="css/hero.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
@@ -95,6 +96,7 @@
     <button role="tab" data-tab="exams" class="tab"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/></svg><span>Exams Portal</span></button>
     <button role="tab" data-tab="revisions" class="tab"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8.5 5 3.5-5 3.5z"/></svg><span>Online Revisions</span></button>
     <button role="tab" data-tab="achievements" class="tab"><svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H4v1a4 4 0 0 0 4 4M16 6h4v1a4 4 0 0 1-4 4"/><path d="M12 13v4M8 21h8M10 17h4"/></svg><span>Achievements</span></button>
+    <button role="tab" data-tab="hero" class="tab"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg><span>My Hero</span></button>
     <button role="tab" data-tab="parent" class="tab tab-parent"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.2 8 8 9 4.8-1 8-4.5 8-9V6z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg><span>Parental Portal</span></button>
   </nav>
 
@@ -150,6 +152,13 @@
       <div class="block">
         <div class="study-head"><h3>Achievements <span class="ar">إنجازاتي</span></h3></div>
         <div id="achRoot"></div>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-hero" role="tabpanel" hidden>
+      <div class="block">
+        <div class="study-head"><h3>My Hero <span class="ar">هيروي</span></h3></div>
+        <div id="heroRoot"></div>
       </div>
     </section>
 

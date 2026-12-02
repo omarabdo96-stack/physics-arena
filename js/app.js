@@ -10,6 +10,7 @@ import { createData } from './data.js';
 import { createTracker } from './tracker.js';
 import { createTrophyCase } from './achievements.js';
 import { initParent } from './parent.js';
+import { initHero } from './hero.js';
 import { getFirestore, doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -30,11 +31,11 @@ const db = getFirestore(fb);
 /* ---------- Helpers ---------- */
 const loginView = $('#loginView'), appView = $('#appView');
 const sid = $('#sid'), pw = $('#pw'), errBox = $('#loginErr'), loginBtn = $('#loginBtn');
-let toastTimer, viewer = null, study = null, marks = null, home = null, sched = null, revs = null, data = null, tracker = null, ach = null, parent = null;
+let toastTimer, viewer = null, study = null, marks = null, home = null, sched = null, revs = null, data = null, tracker = null, ach = null, parent = null, hero = null;
 const onRedeemed = () => { data && data.drop('reds'); ach && ach.refresh(false); };
 function disposeAll() {
-  [study, marks, home, sched, revs, ach, parent, tracker, viewer].forEach(x => x && x.dispose());
-  study = marks = home = sched = revs = ach = parent = tracker = viewer = data = null;
+  [study, marks, home, sched, revs, ach, parent, hero, tracker, viewer].forEach(x => x && x.dispose());
+  study = marks = home = sched = revs = ach = parent = hero = tracker = viewer = data = null;
   removeEventListener('pa:redeemed', onRedeemed);
 }
 function toast(msg) {
@@ -141,6 +142,7 @@ function enterApp(id, name) {
   revs = initRevisions({ db, id, name, viewer });
   ach = createTrophyCase({ db, id, data, tracker });
   parent = initParent({ data, tracker, ach, id, name });
+  hero = initHero({ db, id });
   addEventListener('pa:redeemed', onRedeemed);
   tracker.load().then(() => ach && ach.refresh(true));
   const y = YEARS[id[0]];
@@ -174,6 +176,8 @@ function showTab(name, push = true) {
   if (name === 'revisions' && revs) revs.open();
   if (name === 'achievements' && ach) ach.open();
   if (name === 'parent' && parent) parent.open();
+  if (name === 'hero' && hero) hero.open();
+  if (name !== 'hero' && hero) hero.close();
   if (push) history.replaceState(null, '', '#' + name);
 }
 tabs.addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) showTab(b.dataset.tab); });
