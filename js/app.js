@@ -142,7 +142,7 @@ function enterApp(id, name) {
   revs = initRevisions({ db, id, name, viewer });
   ach = createTrophyCase({ db, id, data, tracker });
   parent = initParent({ data, tracker, ach, id, name });
-  hero = initHero({ db, id });
+  hero = initHero({ db, id, name });
   addEventListener('pa:redeemed', onRedeemed);
   tracker.load().then(() => ach && ach.refresh(true));
   const y = YEARS[id[0]];
@@ -176,8 +176,7 @@ function showTab(name, push = true) {
   if (name === 'revisions' && revs) revs.open();
   if (name === 'achievements' && ach) ach.open();
   if (name === 'parent' && parent) parent.open();
-  if (name === 'hero' && hero) hero.open();
-  if (name !== 'hero' && hero) hero.close();
+  if (hero) hero.onTab(name);
   if (push) history.replaceState(null, '', '#' + name);
 }
 tabs.addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) showTab(b.dataset.tab); });
