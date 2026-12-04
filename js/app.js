@@ -105,7 +105,7 @@ $('#logoutBtn').addEventListener('click', () => signOut(auth));
 onAuthStateChanged(auth, async user => {
   loginBtn.classList.remove('loading');
   const suffix = '@' + SITE.EMAIL_DOMAIN;
-  if (!user) { disposeAll(); appView.hidden = true; loginView.hidden = false; pw.value = ''; return; }
+  if (!user) { stopAccountWatch(); disposeAll(); appView.hidden = true; loginView.hidden = false; pw.value = ''; return; }
   if (!user.email || !user.email.endsWith(suffix)) {          // e.g. the teacher account
     await signOut(auth);
     showError('This page is for students. Teachers use the teacher link.');
@@ -128,7 +128,34 @@ onAuthStateChanged(auth, async user => {
   }
   loginView.hidden = true; appView.hidden = false;
   enterApp(id, name);
+  startAccountWatch(id);
 });
+
+/* ---------- Kick out a student who was deleted or deactivated while the site stays open ----------
+   (login already checks; after that one light read a day for a session left open; a network error never logs anyone out) */
+let watchTimer = null, watchId = '';
+async function checkAccount() {
+  if (!watchId || !auth.currentUser) return;
+  let gone = false;
+  try {
+    const snap = await getDoc(doc(db, 'students', watchId));
+    gone = !snap.exists() || snap.data().active === false;
+  } catch (e) {
+    gone = (e && e.code) === 'permission-denied';
+  }
+  if (!gone) return;
+  stopAccountWatch();
+  await signOut(auth);
+  showError('Your account is not active. Please contact Mr Omar.');
+}
+function startAccountWatch(id) {
+  stopAccountWatch();
+  watchId = id;
+  watchTimer = setInterval(checkAccount, 24 * 60 * 60 * 1000);   // once a day
+}
+function stopAccountWatch() {
+  clearInterval(watchTimer); watchTimer = null; watchId = '';
+}
 
 function enterApp(id, name) {
   disposeAll();
