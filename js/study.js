@@ -1,5 +1,7 @@
+import { loadBank, matchTopic, openQuiz, openCards } from './practice.js';
 import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { TYPES, TYPE_ORDER } from './content.js';
+import { SITE } from './config.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -10,6 +12,10 @@ const ICON = {
   assess: '<svg viewBox="0 0 24 24"><path d="M9 11l2 2 4-4"/><rect x="4" y="4" width="16" height="16" rx="3"/></svg>'
 };
 const fmt = t => { t = Math.max(0, Math.floor(t || 0)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+/* saved on this device only (no Firestore cost): where each video stopped, the last video, and the student's bookmarks */
+const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full or blocked */ } };
+const BM_ICON = '<svg viewBox="0 0 24 24"><path d="M6 4h12v17l-6-4-6 4z"/></svg>';
 
 let ytPromise;
 function loadYT() {
@@ -22,13 +28,15 @@ function loadYT() {
 
 export function createViewer({ id, name, tracker }) {
   const viewer = $('#viewer'), vBody = $('#vBody');
-  let player = null, tick = 0, wmTimer = 0, shieldOn = true;
+  let player = null, tick = 0, wmTimer = 0, shieldOn = true, current = null;
+  const POS = 'pa_pos_' + id, RES = 'pa_resume_' + id, BM = 'pa_bm_' + id;
   const ac = new AbortController(), sig = { signal: ac.signal };   // lets us remove every listener on sign-out
 
   function openItem(it) {
     tracker && tracker.opened(it);
     if (it.type === 'assess') { window.open(it.ref, '_blank', 'noopener,noreferrer'); return; }
     $('#vTitle').textContent = it.title;
+    current = it;
     shieldOn = it.type !== 'sim';                 // simulations are interactive: no hide-on-blur there
     const label = `${id} - ${name}`.slice(0, 26);
     const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='300' height='190'><text x='24' y='110' transform='rotate(-22 150 95)' font-family='sans-serif' font-size='15' font-weight='700' fill='white' fill-opacity='0.14'>${label.replace(/[<>&'"]/g, '')}</text></svg>`;
@@ -48,11 +56,22 @@ export function createViewer({ id, name, tracker }) {
   function closeViewer() {
     if (viewer.hidden) return;
     clearInterval(tick); clearInterval(wmTimer);
+    try { if (current && current.type === 'video' && window.__paSaveVideo) window.__paSaveVideo(); } catch { /* ignore */ }
+    window.__paSaveVideo = null;
     try { player && player.destroy(); } catch { /* ignore */ }
     player = null; vBody.innerHTML = ''; viewer.hidden = true; $('#vShield').classList.remove('on');
     document.body.classList.remove('noscroll');
   }
   $('#vClose').addEventListener('click', closeViewer, sig);
+  /* Ask Mr Omar: WhatsApp with the student, the lesson and the minute already written */
+  $('#vAsk') && $('#vAsk').addEventListener('click', e => {
+    e.preventDefault();
+    if (!current || !SITE.WHATSAPP) return;
+    let at = '';
+    try { if (current.type === 'video' && player && player.getCurrentTime) at = fmt(player.getCurrentTime()); } catch { /* ignore */ }
+    const text = `سؤال من ${name} (${id})\nالدرس: ${current.title}${at ? `\nالدقيقة: ${at}` : ''}\n\nسؤالي: `;
+    window.open(`https://wa.me/${SITE.WHATSAPP}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+  }, sig);
 
   function buildVideo(it) {
     vBody.innerHTML = `<div class="vid paused" id="vid">
@@ -68,11 +87,13 @@ export function createViewer({ id, name, tracker }) {
         <button type="button" id="cPlay" aria-label="Play or pause"><svg viewBox="0 0 24 24" id="icPlay"><path d="M8 5v14l11-7z"/></svg></button>
         <input type="range" id="cSeek" min="0" max="1000" value="0" aria-label="Seek">
         <span class="time" id="cTime">0:00</span>
+        <button type="button" id="cMark" aria-label="Bookmark this minute" title="Bookmark this minute">${BM_ICON}</button>
         <button type="button" id="cRate" class="txt" aria-label="Speed">1x</button>
         <div class="qwrap"><button type="button" id="cQual" class="txt" aria-label="Video quality">720p</button><div class="qmenu" id="qMenu" hidden></div></div>
         <button type="button" id="cMute" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg></button>
         <button type="button" id="cFull" aria-label="Fullscreen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
-      </div></div>`;
+      </div></div>
+      <div class="vid-bm" id="vidBm"></div>`;
     const vid = $('#vid'), rates = [1, 1.25, 1.5, 1.75, 2, 0.75]; let ri = 0, dragging = false, qApplied = false, wanted = 'hd720';
     /* poster: YouTube's own thumbnail covers the picture whenever the video is paused or the student leaves the tab */
     (() => {
@@ -81,13 +102,36 @@ export function createViewer({ id, name, tracker }) {
       img.onload = () => { if (img.naturalWidth && img.naturalWidth <= 120) { img.onload = null; img.src = base + 'mqdefault.jpg'; } };   // maxres missing -> YouTube sends a tiny grey image
       img.src = base + 'maxresdefault.jpg';
     })();
+    const saved = (lsGet(POS, {})[it.id]) || 0;
+    const startAt = saved > 15 ? Math.floor(saved) : 0;
+    let lastSave = 0;
+    function savePos(cur, dur, force) {
+      if (!dur || (!force && Date.now() - lastSave < 4000)) return;
+      lastSave = Date.now();
+      const all = lsGet(POS, {});
+      const finished = cur >= dur - 20 || cur / dur >= 0.97;
+      if (finished) delete all[it.id]; else if (cur > 5) all[it.id] = Math.floor(cur);
+      const keys = Object.keys(all); if (keys.length > 80) keys.slice(0, keys.length - 80).forEach(k => delete all[k]);
+      lsSet(POS, all);
+      const r = lsGet(RES, null);
+      if (finished) { if (r && r.it && r.it.id === it.id) { localStorage.removeItem(RES); dispatchEvent(new Event('pa:resume')); } }
+      else if (cur > 5) { lsSet(RES, { it: { id: it.id, type: 'video', ref: it.ref, title: it.title }, t: Math.floor(cur), d: Math.floor(dur), at: Date.now() }); dispatchEvent(new Event('pa:resume')); }
+    }
     loadYT().then(() => {
       if (viewer.hidden || !$('#ytHost')) return;
       player = new YT.Player('ytHost', {
         host: 'https://www.youtube-nocookie.com', videoId: it.ref,
-        playerVars: { controls: 0, disablekb: 1, fs: 0, rel: 0, iv_load_policy: 3, modestbranding: 1, playsinline: 1, origin: location.origin },
+        playerVars: { controls: 0, disablekb: 1, fs: 0, rel: 0, iv_load_policy: 3, modestbranding: 1, playsinline: 1, origin: location.origin, ...(startAt ? { start: startAt } : {}) },
         events: {
-          onReady: () => { $('#vidLoad').remove(); tick = setInterval(update, 250); },
+          onReady: () => {
+            $('#vidLoad').remove(); tick = setInterval(update, 250);
+            if (startAt) {
+              const n = document.createElement('div'); n.className = 'vid-resumed';
+              n.innerHTML = `Resumes at ${fmt(startAt)} <button type="button">Start over <span class="ar">من الأول</span></button>`;
+              n.querySelector('button').onclick = ev => { ev.stopPropagation(); player.seekTo(0, true); player.playVideo(); n.remove(); };
+              $('.vid-stage', vid).appendChild(n); setTimeout(() => n.remove(), 12000);
+            }
+          },
           onStateChange: ev => {
             const s = ev.data;
             vid.classList.toggle('paused', s === 2 || s === 5 || s === -1);
@@ -95,17 +139,61 @@ export function createViewer({ id, name, tracker }) {
             $('#icPlay').innerHTML = s === 1 ? '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>' : '<path d="M8 5v14l11-7z"/>';
             if (s === 1) { if (!qApplied) { qApplied = true; applyQuality(); } setTimeout(showQuality, 1600); }
             if (s === 0 && tracker) tracker.videoDone(it);
+            if (s === 2 || s === 0) { try { savePos(s === 0 ? player.getDuration() : player.getCurrentTime(), player.getDuration(), true); } catch { /* ignore */ } }
           }
         }
       });
     });
+    const saveNow = () => { try { if (player && player.getCurrentTime) savePos(player.getCurrentTime(), player.getDuration(), true); } catch { /* ignore */ } };
+    window.__paSaveVideo = saveNow;
     function update() {
       if (!player || !player.getCurrentTime) return;
       const cur = player.getCurrentTime(), dur = player.getDuration() || 0;
       if (!dragging && dur) $('#cSeek').value = Math.round(cur / dur * 1000);
       $('#cTime').textContent = `${fmt(cur)} / ${fmt(dur)}`;
       if (tracker && dur > 30 && cur / dur >= 0.9) tracker.videoDone(it);
+      if (player.getPlayerState && player.getPlayerState() === 1) savePos(cur, dur, false);
     }
+    /* bookmarks: mark a minute, add a short note, jump back to it later (this device) */
+    const bmAll = () => lsGet(BM, {});
+    function bmList() { const e = bmAll()[it.id]; return (e && e.marks) || []; }
+    function bmSave(marks) {
+      const all = bmAll();
+      if (marks.length) all[it.id] = { title: it.title, ref: it.ref, marks }; else delete all[it.id];
+      lsSet(BM, all);
+    }
+    function bmRender(editIdx) {
+      const marks = bmList(), box = $('#vidBm'); if (!box) return;
+      $('#cMark').classList.toggle('on', marks.length > 0);
+      box.innerHTML = marks.length ? `<div class="bm-h">My bookmarks <span class="ar">علاماتي</span></div>` + marks.map((m, i) => `
+        <div class="bm-row" data-i="${i}">
+          <button type="button" class="bm-t" data-go="${i}">${fmt(m.t)}</button>
+          ${i === editIdx ? `<input class="bm-in" maxlength="120" placeholder="Write a note (optional)... اكتب ملاحظة" value="${esc(m.note || '')}">` : `<span class="bm-n" data-edit="${i}">${m.note ? esc(m.note) : '<i>Add a note</i>'}</span>`}
+          <button type="button" class="bm-x" data-del="${i}" aria-label="Delete">×</button>
+        </div>`).join('') : '';
+      const inp = $('.bm-in', box);
+      if (inp) {
+        inp.focus();
+        const done = () => { const ms = bmList(); if (ms[editIdx]) { ms[editIdx].note = inp.value.trim(); bmSave(ms); } bmRender(); };
+        inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') done(); if (e.key === 'Escape') bmRender(); });
+        inp.addEventListener('blur', done);
+      }
+    }
+    $('#cMark').onclick = () => {
+      if (!player || !player.getCurrentTime) return;
+      const t = Math.floor(player.getCurrentTime()), ms = bmList();
+      if (ms.some(m => Math.abs(m.t - t) < 3)) return;
+      ms.push({ t, note: '', at: Date.now() }); ms.sort((a, b) => a.t - b.t); bmSave(ms);
+      try { player.pauseVideo(); } catch { /* ignore */ }
+      bmRender(ms.findIndex(m => m.t === t));
+    };
+    $('#vidBm').onclick = e => {
+      const g = e.target.closest('[data-go]'), d = e.target.closest('[data-del]'), ed = e.target.closest('[data-edit]');
+      if (g && player) { player.seekTo(bmList()[+g.dataset.go].t, true); player.playVideo(); }
+      else if (d) { const ms = bmList(); ms.splice(+d.dataset.del, 1); bmSave(ms); bmRender(); }
+      else if (ed) bmRender(+ed.dataset.edit);
+    };
+    bmRender();
     const toggle = () => { if (!player || !player.getPlayerState) return; player.getPlayerState() === 1 ? player.pauseVideo() : player.playVideo(); };
     $('#vidClick').onclick = toggle; $('#cPlay').onclick = toggle;
     $('#vidReplay').onclick = () => { tracker && tracker.flag('replay'); player.seekTo(0, true); player.playVideo(); };
@@ -184,9 +272,30 @@ export function createViewer({ id, name, tracker }) {
 }
 
 // Weeks > lessons > items list, used by My Study and by an unlocked revision.
-export function mountWeeks({ root, viewer, sig, emptyHTML }) {
-  let shown = [], openIdx = 0;
+export function mountWeeks({ root, viewer, sig, emptyHTML, practice }) {
+  let shown = [], openIdx = 0, ver = 0, topics = {};
+  // Quick quiz + formula cards under a lesson whose title clearly names a topic of the year's bank (nothing otherwise).
+  async function decorate(v) {
+    if (!practice || !practice.id) return;
+    const bank = await loadBank(practice.id[0]);
+    if (v !== ver || !bank.length) return;
+    root.querySelectorAll('.sw').forEach(sw => {
+      const w = shown[+sw.dataset.w]; if (!w) return;
+      sw.querySelectorAll('.sl').forEach((el, li) => {
+        const l = (w.lessons || [])[li]; if (!l || el.querySelector('.sl-pr')) return;
+        const tp = matchTopic(bank, l.title) || ((w.lessons || []).length === 1 ? matchTopic(bank, w.title) : null);
+        if (!tp) return;
+        topics[tp.id] = tp;
+        const best = (() => { try { return (JSON.parse(localStorage.getItem('pa_quiz_' + practice.id) || '{}') || {})[tp.id]; } catch { return 0; } })();
+        el.insertAdjacentHTML('beforeend', `<div class="sl-pr" data-t="${esc(tp.id)}"><span class="grp-l">Practice <i class="ar">تدريب</i></span>
+          <div class="its"><button type="button" class="it pr-q"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9a3 3 0 1 1 4 2.8c-.7.3-1 .9-1 1.7V15M12 18.5v.01"/><circle cx="12" cy="12" r="9.5"/></svg><span>Quick quiz</span>${best ? `<em>Best ${best}%</em>` : '<em>5 questions</em>'}</button>
+          <button type="button" class="it pr-c"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="13" height="14" rx="2.5"/><path d="M7.5 3.5h10a3 3 0 0 1 3 3V17"/></svg><span>Formula cards</span><em>${(tp.cards || []).length} cards</em></button></div></div>`);
+      });
+    });
+  }
   function render(weeks) {
+    const v = ++ver;
+    setTimeout(() => decorate(v), 0);
     shown = (weeks || []).filter(w => w.visible !== false);
     if (!shown.length) { root.innerHTML = emptyHTML; return; }
     if (openIdx >= shown.length) openIdx = 0;
@@ -206,6 +315,14 @@ export function mountWeeks({ root, viewer, sig, emptyHTML }) {
       </article>`).join('');
   }
   root.addEventListener('click', e => {
+    const pr = e.target.closest('.sl-pr button');
+    if (pr) {
+      const tp = topics[pr.closest('.sl-pr').dataset.t]; if (!tp) return;
+      const again = () => render(shown);
+      if (pr.classList.contains('pr-q')) openQuiz(tp, { id: practice.id, tracker: practice.tracker, onEnd: again });
+      else openCards(tp, { id: practice.id });
+      return;
+    }
     const h = e.target.closest('.sw-h');
     if (h) { const wi = +h.closest('.sw').dataset.w; openIdx = openIdx === wi ? -1 : wi; render(shown); return; }
     const b = e.target.closest('button.it'); if (!b) return;
@@ -215,19 +332,19 @@ export function mountWeeks({ root, viewer, sig, emptyHTML }) {
   return { render };
 }
 
-export function initStudy({ db, id, name, viewer }) {
+export function initStudy({ db, id, name, viewer, data, tracker }) {
   const yearKey = id[0];
   const root = $('#studyRoot');
   let loaded = false, loadedAt = 0;
   const ac = new AbortController(), sig = { signal: ac.signal };
-  const list = mountWeeks({ root, viewer, sig, emptyHTML: '<div class="empty"><div class="orbit"><i></i><i></i></div><p>Your weeks will appear here.</p><small>Mr Omar has not published any lessons yet.</small></div>' });
+  const list = mountWeeks({ root, viewer, sig, practice: { id, tracker }, emptyHTML: '<div class="empty"><div class="orbit"><i></i><i></i></div><p>Your weeks will appear here.</p><small>Mr Omar has not published any lessons yet.</small></div>' });
 
   async function open(force) {
     if (!force && loaded && Date.now() - loadedAt < 5 * 60 * 1000) return;
     root.innerHTML = '<div class="empty"><div class="orbit"><i></i><i></i></div><p>Loading your weeks...</p></div>';
     try {
-      const snap = await getDoc(doc(db, 'content', yearKey));
-      list.render(snap.exists() ? (snap.data().weeks || []) : []);
+      if (data) list.render(await data.content(force));          // shared cache: Home's weekly mission reads the same document
+      else { const snap = await getDoc(doc(db, 'content', yearKey)); list.render(snap.exists() ? (snap.data().weeks || []) : []); }
       loaded = true; loadedAt = Date.now();
     } catch {
       loaded = false;

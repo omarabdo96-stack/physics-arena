@@ -71,7 +71,7 @@ export function initRevisions({ db, id, name, viewer }) {
     opening = revId;
     try {
       const snap = await getDoc(doc(db, 'revision_content', revId));
-      const list = mountWeeks({ root: $('#rvWeeks'), viewer, sig, emptyHTML: '<div class="empty"><p>No lessons yet.</p><small>Mr Omar has not added the lessons to this revision yet.</small></div>' });
+      const list = mountWeeks({ root: $('#rvWeeks'), viewer, sig, practice: { id }, emptyHTML: '<div class="empty"><p>No lessons yet.</p><small>Mr Omar has not added the lessons to this revision yet.</small></div>' });
       list.render(snap.exists() ? (snap.data().weeks || []) : []);
     } catch {
       $('#rvWeeks').innerHTML = '<div class="empty"><p>Could not open the lessons.</p><small>Your access may have ended. Go back and check the status.</small></div>';

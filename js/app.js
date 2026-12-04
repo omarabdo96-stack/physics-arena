@@ -4,6 +4,7 @@ import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from
 import { createViewer, initStudy } from './study.js';
 import { initMarks } from './marks.js';
 import { initHome } from './home.js';
+import { initToday } from './today.js';
 import { initSchedule } from './schedule.js';
 import { initRevisions } from './revisions.js';
 import { createData } from './data.js';
@@ -31,11 +32,11 @@ const db = getFirestore(fb);
 /* ---------- Helpers ---------- */
 const loginView = $('#loginView'), appView = $('#appView');
 const sid = $('#sid'), pw = $('#pw'), errBox = $('#loginErr'), loginBtn = $('#loginBtn');
-let toastTimer, viewer = null, study = null, marks = null, home = null, sched = null, revs = null, data = null, tracker = null, ach = null, parent = null, hero = null;
+let toastTimer, today = null, viewer = null, study = null, marks = null, home = null, sched = null, revs = null, data = null, tracker = null, ach = null, parent = null, hero = null;
 const onRedeemed = () => { data && data.drop('reds'); ach && ach.refresh(false); };
 function disposeAll() {
-  [study, marks, home, sched, revs, ach, parent, hero, tracker, viewer].forEach(x => x && x.dispose());
-  study = marks = home = sched = revs = ach = parent = hero = tracker = viewer = data = null;
+  [today, study, marks, home, sched, revs, ach, parent, hero, tracker, viewer].forEach(x => x && x.dispose());
+  today = study = marks = home = sched = revs = ach = parent = hero = tracker = viewer = data = null;
   removeEventListener('pa:redeemed', onRedeemed);
 }
 function toast(msg) {
@@ -162,16 +163,17 @@ function enterApp(id, name) {
   data = createData({ db, id });
   tracker = createTracker({ db, id });
   viewer = createViewer({ id, name, tracker });
-  study = initStudy({ db, id, name, viewer });
+  study = initStudy({ db, id, name, viewer, data, tracker });
   marks = initMarks({ db, id });
   home = initHome({ data, id });
+  today = initToday({ data, tracker, viewer, id });
   sched = initSchedule({ data });
   revs = initRevisions({ db, id, name, viewer });
   ach = createTrophyCase({ db, id, data, tracker });
   parent = initParent({ data, tracker, ach, id, name });
   hero = initHero({ db, id, name });
   addEventListener('pa:redeemed', onRedeemed);
-  tracker.load().then(() => ach && ach.refresh(true));
+  tracker.load().then(() => { ach && ach.refresh(true); today && today.render(); });
   const y = YEARS[id[0]];
   $('#chipId').textContent = id;
   $('#chipYear').textContent = y ? y.short : '';
@@ -199,6 +201,7 @@ function showTab(name, push = true) {
   if (name === 'study' && study) study.open();
   if (name === 'marks' && marks) marks.open();
   if (name === 'home' && home) home.open();
+  if (name === 'home' && today) today.open();
   if (name === 'schedule' && sched) sched.open();
   if (name === 'revisions' && revs) revs.open();
   if (name === 'achievements' && ach) ach.open();
@@ -210,3 +213,19 @@ tabs.addEventListener('click', e => { const b = e.target.closest('.tab'); if (b)
 addEventListener('resize', () => { const b = $('.tab[aria-selected="true"]'); if (b && !appView.hidden) moveInk(b); });
 addEventListener('hashchange', () => { if (!appView.hidden) showTab(location.hash.slice(1), false); });
 document.fonts && document.fonts.ready.then(() => { const b = $('.tab[aria-selected="true"]'); if (b && !appView.hidden) moveInk(b); });
+
+/* ---------- Install as an app (PWA) ---------- */
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => { /* the site works without it */ }));
+}
+let installEvt = null;
+const installBtn = $('#installBtn');
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (installBtn && !standalone()) installBtn.hidden = false; });
+addEventListener('appinstalled', () => { installEvt = null; if (installBtn) installBtn.hidden = true; toast('Physics Arena is installed. Open it from your home screen.'); });
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+if (installBtn && isIOS && !standalone()) installBtn.hidden = false;
+installBtn && installBtn.addEventListener('click', async () => {
+  if (installEvt) { installEvt.prompt(); try { await installEvt.userChoice; } catch { /* ignore */ } installEvt = null; installBtn.hidden = true; return; }
+  if (isIOS) toast('On iPhone: tap the Share button, then "Add to Home Screen".');
+});
