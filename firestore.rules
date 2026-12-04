@@ -6,15 +6,20 @@ service cloud.firestore {
     function isTeacher() {
       return signedIn() && request.auth.token.email.lower() == 'omarabdo96@gmail.com';
     }
+    // a real student login is always <id>@physicsarena.app (made by the teacher). Anything else
+    // (for example t156@gmail.com made by someone else) must NOT count as student T156.
+    function isStudent() {
+      return signedIn() && request.auth.token.email.lower().matches('^[a-z][0-9]+@physicsarena[.]app$');
+    }
     // a student's ID is the part of the email before @  (t156@physicsarena.app -> T156)
     function myId() { return request.auth.token.email.split('@')[0].upper(); }
     function isActiveStudent() {
-      return signedIn() && get(/databases/$(database)/documents/students/$(myId())).data.active == true;
+      return isStudent() && get(/databases/$(database)/documents/students/$(myId())).data.active == true;
     }
 
     // public-facing student record: name, year, active
     match /students/{id} {
-      allow read: if isTeacher() || (signedIn() && myId() == id);
+      allow read: if isTeacher() || (isStudent() && myId() == id);
       allow write: if isTeacher();
     }
 
@@ -26,7 +31,7 @@ service cloud.firestore {
     // study content: one document per year (B, C, T). Students read only their own year, and only while active.
     match /content/{year} {
       allow read: if isTeacher() || (
-        signedIn()
+        isStudent()
         && myId()[0:1] == year
         && get(/databases/$(database)/documents/students/$(myId())).data.active == true
       );
@@ -36,7 +41,7 @@ service cloud.firestore {
     // marks: one document per student, uploaded by the teacher's Update button
     match /marks/{id} {
       allow read: if isTeacher() || (
-        signedIn()
+        isStudent()
         && myId() == id
         && get(/databases/$(database)/documents/students/$(myId())).data.active == true
       );
