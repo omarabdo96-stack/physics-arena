@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Physics Arena moved</title>
+<script>
+  var NEW_SITE = 'https://physics-arena-src.omarabdo96.workers.dev';
+  var rest = location.pathname.replace(/^\/physics-arena\/?/, '');
+  if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(function (rs) { rs.forEach(function (r) { r.unregister(); }); });
+  var carry = '';
+  try {
+    var KEYS = /^pa_(bm|pos|quiz|cards|ch|news_seen|hero_hidden|hero_quiet)_[A-Za-z0-9]+$|^pa_sound$/, bag = {}, n = 0;
+    for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (KEYS.test(k)) { bag[k] = localStorage.getItem(k); n++; } }
+    var txt = JSON.stringify(bag);
+    if (n && txt.length < 150000 && !/teacher\.html/.test(rest)) carry = '#pa-move=' + encodeURIComponent(txt);
+  } catch (e) {}
+  location.replace(NEW_SITE + '/' + rest + location.search + (carry || location.hash));
+</script>
+<style>body{font-family:system-ui,sans-serif;background:#0b1020;color:#fff;display:grid;place-items:center;min-height:100vh;margin:0;text-align:center}a{color:#8ab4ff}</style>
+</head><body><p>Physics Arena moved / المنصة اتنقلت<br><br><a href="https://physics-arena-src.omarabdo96.workers.dev">Open Physics Arena</a></p></body></html>
